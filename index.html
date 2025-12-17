@@ -1,0 +1,524 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beer Jar Game - Presiona F para llenar</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow: hidden;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+        }
+
+        #game-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        #canvas {
+            display: block;
+        }
+
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            text-align: center;
+            color: white;
+            z-index: 100;
+        }
+
+        #title {
+            font-size: 2.5rem;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            margin-bottom: 10px;
+            color: #ffd700;
+        }
+
+        #instructions {
+            font-size: 1.2rem;
+            background: rgba(0,0,0,0.5);
+            padding: 10px 20px;
+            border-radius: 10px;
+            margin-bottom: 15px;
+        }
+
+        #instructions kbd {
+            background: #ffd700;
+            color: #1a1a2e;
+            padding: 5px 15px;
+            border-radius: 5px;
+            font-weight: bold;
+            font-size: 1.5rem;
+            box-shadow: 0 3px 0 #b8860b;
+        }
+
+        #fill-bar-container {
+            width: 300px;
+            height: 30px;
+            background: rgba(255,255,255,0.2);
+            border-radius: 15px;
+            overflow: hidden;
+            margin: 0 auto;
+            border: 2px solid #ffd700;
+        }
+
+        #fill-bar {
+            width: 0%;
+            height: 100%;
+            background: linear-gradient(90deg, #f4a460 0%, #ffd700 50%, #f4a460 100%);
+            transition: width 0.1s ease-out;
+            border-radius: 15px;
+        }
+
+        #percentage {
+            font-size: 1.5rem;
+            margin-top: 10px;
+            color: #ffd700;
+            font-weight: bold;
+        }
+
+        #message {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 3rem;
+            color: #ffd700;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.8);
+            opacity: 0;
+            transition: opacity 0.5s;
+            z-index: 100;
+            pointer-events: none;
+        }
+
+        #message.show {
+            opacity: 1;
+        }
+
+        #restart-btn {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 15px 30px;
+            font-size: 1.2rem;
+            background: #ffd700;
+            color: #1a1a2e;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: bold;
+            box-shadow: 0 4px 0 #b8860b;
+            transition: all 0.2s;
+            z-index: 100;
+        }
+
+        #restart-btn:hover {
+            background: #ffed4a;
+            transform: translateX(-50%) translateY(-2px);
+        }
+
+        #restart-btn:active {
+            transform: translateX(-50%) translateY(2px);
+            box-shadow: 0 2px 0 #b8860b;
+        }
+    </style>
+</head>
+<body>
+    <div id="game-container">
+        <div id="ui">
+            <h1 id="title">Beer Jar Game</h1>
+            <div id="instructions">
+                Mantén presionada <kbd>F</kbd> para llenar la jarra
+            </div>
+            <div id="fill-bar-container">
+                <div id="fill-bar"></div>
+            </div>
+            <div id="percentage">0%</div>
+        </div>
+        <div id="message"></div>
+        <button id="restart-btn">Reiniciar</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        // Game state
+        let fillLevel = 0;
+        let isFilling = false;
+        let isComplete = false;
+        const FILL_SPEED = 0.5;
+        const MAX_FILL = 100;
+
+        // Three.js variables
+        let scene, camera, renderer;
+        let jar, beer, foam, handle;
+        let bubbles = [];
+
+        // DOM elements
+        const fillBar = document.getElementById('fill-bar');
+        const percentage = document.getElementById('percentage');
+        const message = document.getElementById('message');
+        const restartBtn = document.getElementById('restart-btn');
+
+        // Initialize the scene
+        function init() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+
+            // Camera setup
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 2, 6);
+            camera.lookAt(0, 0, 0);
+
+            // Renderer setup
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.shadowMap.enabled = true;
+            renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+            document.getElementById('game-container').appendChild(renderer.domElement);
+
+            // Lighting
+            const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+            scene.add(ambientLight);
+
+            const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            directionalLight.position.set(5, 10, 5);
+            directionalLight.castShadow = true;
+            scene.add(directionalLight);
+
+            const pointLight = new THREE.PointLight(0xffd700, 0.5, 20);
+            pointLight.position.set(-3, 3, 3);
+            scene.add(pointLight);
+
+            // Create the beer jar
+            createJar();
+
+            // Create the bar/table
+            createTable();
+
+            // Create background elements
+            createBackground();
+
+            // Event listeners
+            window.addEventListener('resize', onWindowResize);
+            window.addEventListener('keydown', onKeyDown);
+            window.addEventListener('keyup', onKeyUp);
+            restartBtn.addEventListener('click', restart);
+
+            // Start animation loop
+            animate();
+        }
+
+        function createJar() {
+            const jarGroup = new THREE.Group();
+
+            // Jar body (glass)
+            const jarGeometry = new THREE.CylinderGeometry(1.2, 1, 3, 32, 1, true);
+            const jarMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.3,
+                roughness: 0.1,
+                metalness: 0.1,
+                side: THREE.DoubleSide
+            });
+            jar = new THREE.Mesh(jarGeometry, jarMaterial);
+            jar.position.y = 1.5;
+            jarGroup.add(jar);
+
+            // Jar bottom
+            const bottomGeometry = new THREE.CylinderGeometry(1, 1, 0.1, 32);
+            const bottomMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.4,
+                roughness: 0.1
+            });
+            const bottom = new THREE.Mesh(bottomGeometry, bottomMaterial);
+            bottom.position.y = 0.05;
+            jarGroup.add(bottom);
+
+            // Handle
+            const handleShape = new THREE.Shape();
+            handleShape.moveTo(0, 0);
+            handleShape.quadraticCurveTo(0.8, 0, 0.8, 1);
+            handleShape.quadraticCurveTo(0.8, 2, 0, 2);
+            handleShape.lineTo(0, 1.8);
+            handleShape.quadraticCurveTo(0.5, 1.8, 0.5, 1);
+            handleShape.quadraticCurveTo(0.5, 0.2, 0, 0.2);
+            handleShape.lineTo(0, 0);
+
+            const extrudeSettings = {
+                steps: 1,
+                depth: 0.2,
+                bevelEnabled: true,
+                bevelThickness: 0.05,
+                bevelSize: 0.05,
+                bevelSegments: 3
+            };
+
+            const handleGeometry = new THREE.ExtrudeGeometry(handleShape, extrudeSettings);
+            const handleMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xffffff,
+                transparent: true,
+                opacity: 0.35,
+                roughness: 0.1
+            });
+            handle = new THREE.Mesh(handleGeometry, handleMaterial);
+            handle.position.set(1.2, 0.5, -0.1);
+            handle.rotation.y = Math.PI / 2;
+            jarGroup.add(handle);
+
+            // Beer (initially empty)
+            const beerGeometry = new THREE.CylinderGeometry(0.95, 0.85, 0.01, 32);
+            const beerMaterial = new THREE.MeshPhysicalMaterial({
+                color: 0xf4a460,
+                transparent: true,
+                opacity: 0.9,
+                roughness: 0.3,
+                metalness: 0.1
+            });
+            beer = new THREE.Mesh(beerGeometry, beerMaterial);
+            beer.position.y = 0.1;
+            jarGroup.add(beer);
+
+            // Foam
+            const foamGeometry = new THREE.CylinderGeometry(0.98, 0.95, 0.01, 32);
+            const foamMaterial = new THREE.MeshStandardMaterial({
+                color: 0xfffacd,
+                transparent: true,
+                opacity: 0.95,
+                roughness: 0.8
+            });
+            foam = new THREE.Mesh(foamGeometry, foamMaterial);
+            foam.position.y = 0.1;
+            foam.visible = false;
+            jarGroup.add(foam);
+
+            scene.add(jarGroup);
+        }
+
+        function createTable() {
+            // Table top
+            const tableGeometry = new THREE.BoxGeometry(8, 0.3, 4);
+            const tableMaterial = new THREE.MeshStandardMaterial({
+                color: 0x5d4037,
+                roughness: 0.8
+            });
+            const table = new THREE.Mesh(tableGeometry, tableMaterial);
+            table.position.y = -0.15;
+            table.receiveShadow = true;
+            scene.add(table);
+
+            // Table legs
+            const legGeometry = new THREE.BoxGeometry(0.3, 2, 0.3);
+            const positions = [
+                [-3.5, -1.15, -1.5],
+                [3.5, -1.15, -1.5],
+                [-3.5, -1.15, 1.5],
+                [3.5, -1.15, 1.5]
+            ];
+
+            positions.forEach(pos => {
+                const leg = new THREE.Mesh(legGeometry, tableMaterial);
+                leg.position.set(...pos);
+                scene.add(leg);
+            });
+        }
+
+        function createBackground() {
+            // Back wall
+            const wallGeometry = new THREE.PlaneGeometry(20, 15);
+            const wallMaterial = new THREE.MeshStandardMaterial({
+                color: 0x2d2d44,
+                roughness: 0.9
+            });
+            const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+            wall.position.set(0, 5, -5);
+            scene.add(wall);
+
+            // Floor
+            const floorGeometry = new THREE.PlaneGeometry(20, 20);
+            const floorMaterial = new THREE.MeshStandardMaterial({
+                color: 0x3d3d3d,
+                roughness: 0.9
+            });
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            floor.position.y = -2.15;
+            scene.add(floor);
+        }
+
+        function createBubble() {
+            if (fillLevel < 10) return;
+
+            const bubbleGeometry = new THREE.SphereGeometry(0.03 + Math.random() * 0.05, 8, 8);
+            const bubbleMaterial = new THREE.MeshBasicMaterial({
+                color: 0xffffcc,
+                transparent: true,
+                opacity: 0.6
+            });
+            const bubble = new THREE.Mesh(bubbleGeometry, bubbleMaterial);
+
+            const angle = Math.random() * Math.PI * 2;
+            const radius = Math.random() * 0.7;
+            bubble.position.set(
+                Math.cos(angle) * radius,
+                0.2 + Math.random() * (fillLevel / 100 * 2.5),
+                Math.sin(angle) * radius
+            );
+
+            bubble.userData = {
+                speed: 0.01 + Math.random() * 0.02,
+                maxY: 0.1 + (fillLevel / 100 * 2.7)
+            };
+
+            scene.add(bubble);
+            bubbles.push(bubble);
+        }
+
+        function updateBubbles() {
+            for (let i = bubbles.length - 1; i >= 0; i--) {
+                const bubble = bubbles[i];
+                bubble.position.y += bubble.userData.speed;
+
+                if (bubble.position.y > bubble.userData.maxY) {
+                    scene.remove(bubble);
+                    bubbles.splice(i, 1);
+                }
+            }
+
+            // Create new bubbles while filling
+            if (isFilling && !isComplete && Math.random() > 0.7) {
+                createBubble();
+            }
+        }
+
+        function updateBeer() {
+            if (fillLevel > 0) {
+                const beerHeight = (fillLevel / 100) * 2.7;
+                beer.geometry.dispose();
+                beer.geometry = new THREE.CylinderGeometry(
+                    0.85 + (fillLevel / 100) * 0.1,
+                    0.85,
+                    beerHeight,
+                    32
+                );
+                beer.position.y = 0.1 + beerHeight / 2;
+
+                // Update foam
+                if (fillLevel > 5) {
+                    foam.visible = true;
+                    const foamHeight = 0.1 + (fillLevel / 100) * 0.4;
+                    foam.geometry.dispose();
+                    foam.geometry = new THREE.CylinderGeometry(
+                        0.88 + (fillLevel / 100) * 0.1,
+                        0.85 + (fillLevel / 100) * 0.1,
+                        foamHeight,
+                        32
+                    );
+                    foam.position.y = 0.1 + beerHeight + foamHeight / 2 - 0.05;
+                }
+            }
+        }
+
+        function fill() {
+            if (isComplete) return;
+
+            fillLevel = Math.min(fillLevel + FILL_SPEED, MAX_FILL);
+            updateBeer();
+            updateUI();
+
+            if (fillLevel >= MAX_FILL) {
+                isComplete = true;
+                showMessage("Salud!");
+            }
+        }
+
+        function updateUI() {
+            fillBar.style.width = fillLevel + '%';
+            percentage.textContent = Math.floor(fillLevel) + '%';
+        }
+
+        function showMessage(text) {
+            message.textContent = text;
+            message.classList.add('show');
+            setTimeout(() => {
+                message.classList.remove('show');
+            }, 2000);
+        }
+
+        function restart() {
+            fillLevel = 0;
+            isComplete = false;
+            isFilling = false;
+
+            // Reset beer
+            beer.geometry.dispose();
+            beer.geometry = new THREE.CylinderGeometry(0.95, 0.85, 0.01, 32);
+            beer.position.y = 0.1;
+
+            // Reset foam
+            foam.visible = false;
+            foam.geometry.dispose();
+            foam.geometry = new THREE.CylinderGeometry(0.98, 0.95, 0.01, 32);
+            foam.position.y = 0.1;
+
+            // Remove bubbles
+            bubbles.forEach(bubble => scene.remove(bubble));
+            bubbles = [];
+
+            updateUI();
+        }
+
+        function onKeyDown(event) {
+            if (event.key.toLowerCase() === 'f' && !event.repeat) {
+                isFilling = true;
+            }
+        }
+
+        function onKeyUp(event) {
+            if (event.key.toLowerCase() === 'f') {
+                isFilling = false;
+            }
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isFilling && !isComplete) {
+                fill();
+            }
+
+            updateBubbles();
+
+            // Subtle jar rotation
+            if (jar) {
+                jar.rotation.y = Math.sin(Date.now() * 0.001) * 0.05;
+            }
+
+            renderer.render(scene, camera);
+        }
+
+        // Start the game
+        init();
+    </script>
+</body>
+</html>
